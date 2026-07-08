@@ -3,6 +3,7 @@
 # Licensed under the MIT License.
 # --------------------------------------------------------------------------
 """OpenAI-compatible chat completion client backed by the Foundry Local native layer."""
+from pydantic import ValidationError
 from __future__ import annotations
 
 import json
@@ -221,7 +222,14 @@ class ChatClient:
 
         request_json = self._build_request_json(messages, streaming=False, tools=tools)
         response_json = self._run_native_request(request_json)
-        return ChatCompletion.model_validate_json(response_json)
+        try:
+            return ChatCompletion.model_validate_json(response_json)
+        except ValidationError as e:
+            raise FoundryLocalException(
+                "The model returned a response that could not be parsed as a "
+                "ChatCompletion. This is often caused by a malformed tool call from "
+                f"the model. Raw response: {response_json}"
+            ) from e
 
     def complete_streaming_chat(
         self,
@@ -277,4 +285,11 @@ class ChatClient:
                             tc.setdefault("index", i)
                         choice["delta"] = msg_obj
 
-                yield ChatCompletionChunk.model_validate(raw)
+                try:
+                    yield ChatCompletionChunk.model_validate(raw)
+                except ValidationError as e:
+                    raise FoundryLocalException(
+                        "The model returned a streaming chunk that could not be parsed "
+                        "as a ChatCompletionChunk. This is often caused by a malformed "
+                        f"tool call from the model. Raw chunk: {raw}"
+                    ) from e
